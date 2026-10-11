@@ -1,0 +1,660 @@
+CREATE TABLE hcris_rpt_2024 (
+    rpt_rec_num TEXT,
+    prvdr_ctrl_type_cd TEXT,
+    prvdr_num TEXT,
+    npi TEXT,
+    rpt_stus_cd TEXT,
+    fy_bgn_dt TEXT,
+    fy_end_dt TEXT,
+    proc_dt TEXT,
+    initl_rpt_sw TEXT,
+    last_rpt_sw TEXT,
+    trnsmtl_num TEXT,
+    fi_num TEXT,
+    adr_vndr_cd TEXT,
+    fi_creat_dt TEXT,
+    util_cd TEXT,
+    npr_dt TEXT,
+    spec_ind TEXT,
+    fi_rcpt_dt TEXT
+);
+
+SELECT
+    COUNT(*) AS total_reports,
+    COUNT(DISTINCT prvdr_num) AS unique_hospitals,
+    COUNT(DISTINCT rpt_rec_num) AS unique_reports
+FROM hcris_rpt_2024;
+
+
+--which report end dates are most common
+
+SELECT
+    fy_bgn_dt,
+    fy_end_dt,
+    COUNT(*) AS report_count
+FROM hcris_rpt_2024
+GROUP BY fy_bgn_dt, fy_end_dt
+ORDER BY fy_end_dt;
+
+-- Purpose: Identify the 20 most common report end dates
+-- to help select a consistent reporting period for analysis.
+
+SELECT
+    fy_end_dt,
+    COUNT(*) AS report_count
+FROM hcris_rpt_2024
+GROUP BY fy_end_dt
+ORDER BY report_count DESC
+LIMIT 20;
+
+-- Purpose: Count hospital cost reports by status code
+-- to understand the reporting statuses included in this CMS release.
+
+SELECT
+    rpt_stus_cd,
+    COUNT(*) AS report_count
+FROM hcris_rpt_2024
+GROUP BY rpt_stus_cd
+ORDER BY rpt_stus_cd;
+
+-- Purpose: Count reports by initial-report and last-report flags
+-- to understand which reports may be candidates for analysis.
+
+SELECT
+    initl_rpt_sw,
+    last_rpt_sw,
+    COUNT(*) AS report_count
+FROM hcris_rpt_2024
+GROUP BY initl_rpt_sw, last_rpt_sw
+ORDER BY initl_rpt_sw, last_rpt_sw;
+
+-- Query 5 of 12: Check report selection flags
+-- Purpose: Count reports by initial-report and last-report indicators.
+
+SELECT
+    initl_rpt_sw,
+    last_rpt_sw,
+    COUNT(*) AS report_count
+FROM hcris_rpt_2024
+GROUP BY initl_rpt_sw, last_rpt_sw
+ORDER BY initl_rpt_sw, last_rpt_sw;
+
+
+-- Query 6 of 12: Examine report-period lengths
+-- Purpose: Count reports by start and end dates to identify
+-- reporting periods that may not be comparable.
+
+SELECT
+    fy_bgn_dt,
+    fy_end_dt,
+    COUNT(*) AS report_count
+FROM hcris_rpt_2024
+WHERE fy_bgn_dt IS NOT NULL
+  AND fy_end_dt IS NOT NULL
+GROUP BY fy_bgn_dt, fy_end_dt
+ORDER BY report_count DESC
+LIMIT 15;
+
+
+
+-- Query 7 of 12: Compare report statuses by reporting end date
+-- Purpose: Examine the status-code distribution for the three
+-- most common report end dates.
+
+SELECT
+    fy_end_dt,
+    rpt_stus_cd,
+    COUNT(*) AS report_count
+FROM hcris_rpt_2024
+WHERE fy_end_dt IN (
+    '12/31/2024',
+    '06/30/2025',
+    '09/30/2024'
+)
+GROUP BY fy_end_dt, rpt_stus_cd
+ORDER BY fy_end_dt, rpt_stus_cd;
+
+
+-- Query 8 of 12: Count reports per provider
+-- Purpose: Identify how often each provider number appears
+-- in the report metadata table.
+
+SELECT
+    prvdr_num,
+    COUNT(*) AS report_count
+FROM hcris_rpt_2024
+GROUP BY prvdr_num
+ORDER BY report_count DESC, prvdr_num
+LIMIT 20;
+
+-- Query 9 of 12: Review providers with multiple reports
+-- Purpose: Identify provider numbers with more than one report
+-- and summarize their reporting-period dates.
+
+SELECT
+    prvdr_num,
+    COUNT(*) AS report_count,
+    MIN(fy_end_dt) AS earliest_report_end,
+    MAX(fy_end_dt) AS latest_report_end
+FROM hcris_rpt_2024
+GROUP BY prvdr_num
+HAVING COUNT(*) > 1
+ORDER BY report_count DESC, prvdr_num
+LIMIT 20;
+
+
+-- Query 10 of 12: Count reports by provider control type
+-- Purpose: Examine the provider control-type categories
+-- available for hospital ownership analysis.
+
+SELECT
+    prvdr_ctrl_type_cd,
+    COUNT(*) AS report_count,
+    COUNT(DISTINCT prvdr_num) AS unique_providers
+FROM hcris_rpt_2024
+GROUP BY prvdr_ctrl_type_cd
+ORDER BY report_count DESC;
+
+-- Query 11 of 12: Summarize provider counts by report end date
+-- Purpose: Compare report volume and distinct providers by end date
+-- to help choose a consistent reporting-period cohort.
+
+SELECT
+    fy_end_dt,
+    COUNT(*) AS report_count,
+    COUNT(DISTINCT prvdr_num) AS unique_providers
+FROM hcris_rpt_2024
+GROUP BY fy_end_dt
+ORDER BY report_count DESC
+LIMIT 15;
+
+
+-- Query 12 of 12: Create a Tableau-ready report metadata view
+-- Purpose: Provide a reusable, consistently named view of report
+-- identifiers, reporting dates, status flags, and provider type.
+
+CREATE VIEW IF NOT EXISTS hcris_report_metadata AS
+SELECT
+    rpt_rec_num,
+    prvdr_num,
+    npi,
+    prvdr_ctrl_type_cd,
+    rpt_stus_cd,
+    fy_bgn_dt,
+    fy_end_dt,
+    initl_rpt_sw,
+    last_rpt_sw,
+    proc_dt
+FROM hcris_rpt_2024;
+
+-- Verification: Check the number of rows in the new view
+-- Purpose: Confirm the view returns the report metadata.
+
+SELECT COUNT(*) AS total_reports
+FROM hcris_report_metadata;
+
+
+-- Create a new table for the extracted HCRIS G-3 financial lines
+
+CREATE TABLE IF NOT EXISTS hcris_g3_financial_lines (
+    report_id TEXT,
+    worksheet_code TEXT,
+    line_number TEXT,
+    column_number TEXT,
+    reported_value REAL
+);
+
+SELECT
+    f.report_id,
+    m.prvdr_num,
+    m.npi,
+    m.rpt_stus_cd,
+    m.fy_bgn_dt,
+    m.fy_end_dt,
+    f.line_number,
+    f.reported_value
+FROM hcris_g3_financial_lines AS f
+LEFT JOIN hcris_rpt_2024 AS m
+    ON CAST(f.report_id AS TEXT) = CAST(m.rpt_rec_num AS TEXT)
+WHERE f.line_number IN ('00300', '00400', '00500')
+  AND f.column_number = '00100'
+LIMIT 20;
+
+-- Project 2: HCRIS Hospital Cost Report Analysis
+Create a view combining financial lines with report metadata.
+-- Purpose: Make financial values easier to analyze alongside provider
+--          numbers, report status, and fiscal-year dates.
+-- Source table: hcris_g3_financial_lines (imported financial line data)
+-- Metadata table: hcris_rpt_2024 (hospital report information)
+-- Join key: report_id matches rpt_rec_num.
+-- Filter: Keep lines 00300, 00400, and 00500 in column 00100.
+-- Note: Verify line definitions and report validity before interpreting
+--       financial results.
+
+CREATE VIEW IF NOT EXISTS hcris_g3_financial_analysis AS
+SELECT
+    f.report_id,
+    m.prvdr_num,
+    m.npi,
+    m.rpt_stus_cd,
+    m.fy_bgn_dt,
+    m.fy_end_dt,
+    f.line_number,
+    f.column_number,
+    f.reported_value
+FROM hcris_g3_financial_lines AS f
+LEFT JOIN hcris_rpt_2024 AS m
+    ON CAST(f.report_id AS TEXT) = CAST(m.rpt_rec_num AS TEXT)
+WHERE f.line_number IN ('00300', '00400', '00500')
+  AND f.column_number = '00100';
+
+
+ Check the financial analysis view.
+-- Purpose: Count the financial line records included in the view.
+
+SELECT COUNT(*) AS total_financial_rows
+FROM hcris_g3_financial_analysis;
+
+ Check financial rows for missing report metadata.
+-- Purpose: Identify financial records that did not match a report
+--          in hcris_rpt_2024.
+-- A NULL provider number indicates no matching metadata was found.
+
+SELECT
+    COUNT(*) AS total_rows,
+    SUM(CASE WHEN prvdr_num IS NULL THEN 1 ELSE 0 END)
+        AS rows_missing_metadata
+FROM hcris_g3_financial_analysis;
+
+
+
+Count financial rows by report status.
+-- Purpose: Understand which report statuses are represented
+--          in the financial analysis view.
+
+SELECT
+    rpt_stus_cd,
+    COUNT(*) AS financial_rows,
+    COUNT(DISTINCT report_id) AS distinct_reports
+FROM hcris_g3_financial_analysis
+GROUP BY rpt_stus_cd
+ORDER BY rpt_stus_cd;
+
+Review report status and report-version flags.
+-- Purpose: Count distinct reports by status, initial-report flag,
+--          and last-report flag.
+-- Note: This is a diagnostic query; it does not change any data.
+
+SELECT
+    m.rpt_stus_cd,
+    m.initl_rpt_sw,
+    m.last_rpt_sw,
+    COUNT(DISTINCT f.report_id) AS distinct_reports
+FROM hcris_g3_financial_analysis AS f
+JOIN hcris_rpt_2024 AS m
+    ON CAST(f.report_id AS TEXT) = CAST(m.rpt_rec_num AS TEXT)
+GROUP BY
+    m.rpt_stus_cd,
+    m.initl_rpt_sw,
+    m.last_rpt_sw
+ORDER BY
+    m.rpt_stus_cd,
+    m.initl_rpt_sw,
+    m.last_rpt_sw;
+    
+Preview the three financial lines by report.
+-- Purpose: Inspect revenue, operating expenses, and net income.
+-- This query only displays data; it does not change any tables.
+
+SELECT
+    report_id,
+    MAX(CASE WHEN line_number = '00300'
+             THEN reported_value END) AS net_patient_revenue,
+    MAX(CASE WHEN line_number = '00400'
+             THEN reported_value END) AS operating_expenses,
+    MAX(CASE WHEN line_number = '00500'
+             THEN reported_value END) AS net_patient_income
+FROM hcris_g3_financial_analysis
+GROUP BY report_id
+ORDER BY report_id
+LIMIT 20;
+
+
+Validate net patient income calculations.
+-- Purpose: Compare reported income with revenue minus expenses.
+-- A difference of zero means the reported values agree.
+-- This query only checks the data; it does not change anything.
+
+WITH report_totals AS (
+    SELECT
+        report_id,
+        MAX(CASE WHEN line_number = '00300'
+                 THEN reported_value END) AS revenue,
+        MAX(CASE WHEN line_number = '00400'
+                 THEN reported_value END) AS expenses,
+        MAX(CASE WHEN line_number = '00500'
+                 THEN reported_value END) AS income
+    FROM hcris_g3_financial_analysis
+    GROUP BY report_id
+)
+SELECT
+    COUNT(*) AS total_reports,
+    SUM(CASE
+        WHEN revenue IS NULL OR expenses IS NULL OR income IS NULL
+        THEN 1 ELSE 0
+    END) AS reports_with_missing_values,
+    SUM(CASE
+        WHEN revenue IS NOT NULL
+         AND expenses IS NOT NULL
+         AND income IS NOT NULL
+         AND ABS(income - (revenue - expenses)) > 0.01
+        THEN 1 ELSE 0
+    END) AS reports_with_calculation_mismatches
+FROM report_totals;
+
+Identify missing financial lines by report.
+-- Purpose: Count reports missing revenue, expenses, or income.
+-- This query only displays results; it does not change data.
+
+WITH report_totals AS (
+    SELECT
+        report_id,
+        MAX(CASE WHEN line_number = '00300'
+                 THEN reported_value END) AS revenue,
+        MAX(CASE WHEN line_number = '00400'
+                 THEN reported_value END) AS expenses,
+        MAX(CASE WHEN line_number = '00500'
+                 THEN reported_value END) AS income
+    FROM hcris_g3_financial_analysis
+    GROUP BY report_id
+)
+SELECT
+    SUM(CASE WHEN revenue IS NULL THEN 1 ELSE 0 END)
+        AS reports_missing_revenue,
+    SUM(CASE WHEN expenses IS NULL THEN 1 ELSE 0 END)
+        AS reports_missing_expenses,
+    SUM(CASE WHEN income IS NULL THEN 1 ELSE 0 END)
+        AS reports_missing_income
+FROM report_totals;
+
+
+Check for zero or negative net patient revenue.
+-- Purpose: Identify reports where a margin calculation may be
+--          invalid or require special review.
+-- Missing revenue is counted separately.
+
+WITH report_totals AS (
+    SELECT
+        report_id,
+        MAX(CASE WHEN line_number = '00300'
+                 THEN reported_value END) AS revenue
+    FROM hcris_g3_financial_analysis
+    GROUP BY report_id
+)
+SELECT
+    COUNT(*) AS total_reports,
+    SUM(CASE WHEN revenue IS NULL THEN 1 ELSE 0 END)
+        AS missing_revenue,
+    SUM(CASE WHEN revenue = 0 THEN 1 ELSE 0 END)
+        AS zero_revenue,
+    SUM(CASE WHEN revenue < 0 THEN 1 ELSE 0 END)
+        AS negative_revenue
+FROM report_totals;
+
+Inspect reports with negative net patient revenue.
+-- Purpose: Review financial values and report status for
+--          potentially unusual revenue records.
+
+WITH report_totals AS (
+    SELECT
+        report_id,
+        MAX(CASE WHEN line_number = '00300'
+                 THEN reported_value END) AS revenue,
+        MAX(CASE WHEN line_number = '00400'
+                 THEN reported_value END) AS expenses,
+        MAX(CASE WHEN line_number = '00500'
+                 THEN reported_value END) AS income
+    FROM hcris_g3_financial_analysis
+    GROUP BY report_id
+)
+SELECT
+    t.report_id,
+    m.prvdr_num,
+    m.rpt_stus_cd,
+    m.fy_bgn_dt,
+    m.fy_end_dt,
+    t.revenue,
+    t.expenses,
+    t.income
+FROM report_totals AS t
+LEFT JOIN hcris_rpt_2024 AS m
+    ON CAST(t.report_id AS TEXT) = CAST(m.rpt_rec_num AS TEXT)
+WHERE t.revenue < 0
+ORDER BY t.report_id;
+
+Verify original G-3 values for report 823261.
+-- Purpose: Compare the imported source rows with the analysis view.
+
+SELECT
+    report_id,
+    worksheet_code,
+    line_number,
+    column_number,
+    reported_value
+FROM hcris_g3_financial_lines
+WHERE report_id = '823261'
+  AND worksheet_code = 'G300000'
+  AND line_number IN ('00300', '00400', '00500')
+ORDER BY line_number;
+
+Inspect all financial lines for report 811077.
+-- Purpose: Determine whether the -1 values appear on other
+-- financial lines or only on the three lines in our analysis.
+
+SELECT
+    report_id,
+    worksheet_code,
+    line_number,
+    column_number,
+    reported_value
+FROM hcris_g3_financial_lines
+WHERE report_id = '811077'
+ORDER BY worksheet_code, line_number, column_number;
+
+
+Inspect all extracted financial lines for report 811079.
+-- Purpose: Check whether this report has the same pattern as 811077.
+
+SELECT
+    report_id,
+    worksheet_code,
+    line_number,
+    column_number,
+    reported_value
+FROM hcris_g3_financial_lines
+WHERE report_id = '811079'
+ORDER BY worksheet_code, line_number, column_number;
+
+
+Create a report-level financial dataset.
+-- Purpose: Put revenue, expenses, and income on one row per report.
+-- Source: hcris_g3_financial_analysis and hcris_rpt_2024.
+-- Quality flags identify missing or nonpositive revenue.
+-- This creates a view; it does not modify source tables.
+
+CREATE VIEW IF NOT EXISTS hcris_g3_report_summary AS
+WITH report_totals AS (
+    SELECT
+        report_id,
+        MAX(CASE WHEN line_number = '00300'
+                 THEN reported_value END) AS net_patient_revenue,
+        MAX(CASE WHEN line_number = '00400'
+                 THEN reported_value END) AS operating_expenses,
+        MAX(CASE WHEN line_number = '00500'
+                 THEN reported_value END) AS net_patient_income
+    FROM hcris_g3_financial_analysis
+    GROUP BY report_id
+)
+SELECT
+    t.report_id,
+    m.prvdr_num,
+    m.npi,
+    m.rpt_stus_cd,
+    m.fy_bgn_dt,
+    m.fy_end_dt,
+    m.initl_rpt_sw,
+    m.last_rpt_sw,
+    t.net_patient_revenue,
+    t.operating_expenses,
+    t.net_patient_income,
+    CASE
+        WHEN t.net_patient_revenue IS NULL
+            THEN 'Missing revenue'
+        WHEN t.net_patient_revenue <= 0
+            THEN 'Review revenue'
+        ELSE 'Revenue positive'
+    END AS revenue_quality_flag,
+    CASE
+        WHEN t.net_patient_revenue IS NULL
+          OR t.operating_expenses IS NULL
+          OR t.net_patient_income IS NULL
+            THEN 'Incomplete financial values'
+        WHEN ABS(t.net_patient_income -
+                 (t.net_patient_revenue - t.operating_expenses)) > 0.01
+            THEN 'Income calculation mismatch'
+        ELSE 'Financial values reconcile'
+    END AS financial_validation_flag
+FROM report_totals AS t
+LEFT JOIN hcris_rpt_2024 AS m
+    ON CAST(t.report_id AS TEXT) = CAST(m.rpt_rec_num AS TEXT);
+    
+
+Verify the report-level financial summary.
+-- Purpose: Check the number of reports and identify financial
+--          records that need review.
+-- Expected: One row per report ID.
+
+SELECT
+    COUNT(*) AS total_reports,
+    COUNT(DISTINCT report_id) AS distinct_reports,
+    SUM(CASE
+        WHEN revenue_quality_flag = 'Missing revenue'
+        THEN 1 ELSE 0
+    END) AS missing_revenue,
+    SUM(CASE
+        WHEN revenue_quality_flag = 'Review revenue'
+        THEN 1 ELSE 0
+    END) AS nonpositive_revenue,
+    SUM(CASE
+        WHEN financial_validation_flag = 'Incomplete financial values'
+        THEN 1 ELSE 0
+    END) AS incomplete_financial_values,
+    SUM(CASE
+        WHEN financial_validation_flag = 'Income calculation mismatch'
+        THEN 1 ELSE 0
+    END) AS calculation_mismatches
+FROM hcris_g3_report_summary;
+
+
+Calculate net patient service margins.
+-- Formula: Net patient income / net patient revenue * 100.
+-- Include only reports with complete financial values and
+-- positive revenue. Other reports remain in the summary view
+-- with their quality flags for separate review.
+
+CREATE VIEW IF NOT EXISTS hcris_g3_margin_analysis AS
+SELECT
+    *,
+    net_patient_income * 100.0
+        / net_patient_revenue AS net_patient_margin_pct
+FROM hcris_g3_report_summary
+WHERE net_patient_revenue > 0
+  AND operating_expenses IS NOT NULL
+  AND net_patient_income IS NOT NULL
+  AND financial_validation_flag = 'Financial values reconcile';
+  
+
+Summarize the calculated financial margins.
+-- Purpose: Count included reports and review the margin range.
+-- Margins are percentages, not dollar amounts.
+-- This query does not modify any data.
+
+SELECT
+    COUNT(*) AS included_reports,
+    ROUND(AVG(net_patient_margin_pct), 2) AS average_margin_pct,
+    ROUND(MIN(net_patient_margin_pct), 2) AS lowest_margin_pct,
+    ROUND(MAX(net_patient_margin_pct), 2) AS highest_margin_pct,
+    SUM(CASE WHEN net_patient_margin_pct < 0
+             THEN 1 ELSE 0 END) AS reports_with_negative_margins
+FROM hcris_g3_margin_analysis;
+
+Inspect the five lowest calculated margins.
+-- Purpose: Identify records driving the extreme lower end.
+-- Use the results to investigate source values before deciding
+-- whether any records should be excluded.
+
+SELECT
+    report_id,
+    prvdr_num,
+    rpt_stus_cd,
+    fy_bgn_dt,
+    fy_end_dt,
+    net_patient_revenue,
+    operating_expenses,
+    net_patient_income,
+    ROUND(net_patient_margin_pct, 2) AS net_patient_margin_pct
+FROM hcris_g3_margin_analysis
+ORDER BY net_patient_margin_pct ASC
+LIMIT 5;
+
+
+Flag extreme margins for review.
+-- Purpose: Separate ordinary-looking margins from extreme values
+-- without deleting records or changing the existing analysis.
+-- The +/-100% thresholds are review flags, not proof of errors.
+
+CREATE VIEW IF NOT EXISTS hcris_g3_margin_review AS
+SELECT
+    *,
+    CASE
+        WHEN net_patient_margin_pct < -100
+            THEN 'Extreme negative margin - review'
+        WHEN net_patient_margin_pct > 100
+            THEN 'Extreme positive margin - review'
+        ELSE 'Within review range'
+    END AS margin_review_flag
+FROM hcris_g3_margin_analysis;
+
+Count margin review categories.
+-- Purpose: See how many reports have extreme margins
+-- and how many fall within the review range.
+-- These flags identify records to investigate, not confirmed errors.
+
+SELECT
+    margin_review_flag,
+    COUNT(*) AS report_count
+FROM hcris_g3_margin_review
+GROUP BY margin_review_flag
+ORDER BY report_count DESC;
+
+Final validation of the HCRIS analysis.
+-- Purpose: Confirm report counts, margin-review flags,
+-- and financial reconciliation before wrapping up.
+-- This query reads the existing views and changes no data.
+
+SELECT
+    COUNT(*) AS total_margin_reports,
+    SUM(CASE
+        WHEN margin_review_flag = 'Within review range'
+        THEN 1 ELSE 0
+    END) AS within_review_range,
+    SUM(CASE
+        WHEN margin_review_flag = 'Extreme negative margin - review'
+        THEN 1 ELSE 0
+    END) AS extreme_negative_margin,
+    SUM(CASE
+        WHEN margin_review_flag = 'Extreme positive margin - review'
+        THEN 1 ELSE 0
+    END) AS extreme_positive_margin
+FROM hcris_g3_margin_review;
+
