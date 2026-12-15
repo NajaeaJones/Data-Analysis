@@ -34,10 +34,6 @@ Raw financial data was explored, cleaned, transformed, and organized into analyt
 
 ### Key Performance Indicators
 
-Metric
-
-Result
-
 Hospital Reports Analyzed
 
 2,374
