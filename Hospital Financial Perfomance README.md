@@ -8,7 +8,7 @@ The goal is to provide healthcare leaders with actionable insights that support 
 
 ### Interactive Dashboard
 
-[View Interactive Tableau Dashboard — Insert Link]
+[View Interactive Tableau Dashboard](https://public.tableau.com/views/FinancialPerformance_17959932725490/HospitalFinancialPerformance?:language=en-US&:sid=&:redirect=auth&:display_count=n&:origin=viz_share_link)
 
 ### Tools & Technologies
 
